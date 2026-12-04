@@ -1,0 +1,82 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: frappe-backup
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: frappe-backup
+            app.kubernetes.io/name: frappe
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          restartPolicy: OnFailure
+          enableServiceLinks: false
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: backup
+            image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+            imagePullPolicy: {{ .Values.image.pullPolicy }}
+            command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              cd /home/frappe/frappe-bench
+              bench --site {{ .Values.site.name }} backup --with-files
+              find sites/{{ .Values.site.name }}/private/backups -type f -mtime +{{ .Values.backup.retentionDays }} -delete
+              echo "Frappe backup complete"
+            env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            securityContext:
+              runAsUser: 1000
+              runAsGroup: 1000
+              runAsNonRoot: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+            volumeMounts:
+            - name: sites
+              mountPath: /home/frappe/frappe-bench/sites
+            - name: logs
+              mountPath: /home/frappe/frappe-bench/logs
+            - name: tmp
+              mountPath: /tmp
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                cpu: "1"
+                memory: 1Gi
+          volumes:
+          - name: sites
+            hostPath:
+              path: "{{ .Values.userspace.appData }}/sites"
+              type: DirectoryOrCreate
+          - name: logs
+            hostPath:
+              path: "{{ .Values.userspace.appData }}/logs"
+              type: DirectoryOrCreate
+          - name: tmp
+            emptyDir: {}
+{{- end }}

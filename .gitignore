@@ -1,0 +1,8 @@
+# Build context
+ref/
+nohup.out
+*.log
+.DS_Store
+
+# Chart packages
+*.tgz

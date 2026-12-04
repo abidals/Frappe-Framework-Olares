@@ -1,0 +1,166 @@
+olaresManifest.version: '0.12.0'
+olaresManifest.type: app
+apiVersion: 'v3'
+
+workloadReplicas:
+  frappe: 1
+  frappe-mariadb: 1
+  frappe-redis: 1
+
+metadata:
+  name: frappe
+  appid: frappe
+  title: Frappe Framework
+  description: Open-source low-code web framework behind ERPNext. Build sites, forms, workflows, REST APIs and admin dashboards on your own Olares.
+  icon: https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/icon.png
+  version: '1.0.0'
+  categories:
+  - workspace
+  tags:
+  - framework
+  - low-code
+  - python
+  - javascript
+  - backend
+  - admin
+  - forms
+  - workflow
+  - rest-api
+  - development
+
+permission:
+  appData: true
+
+spec:
+  versionName: '16.63.1'
+  runAsUser: true
+  upgradeDescription: |
+    First release. Runs the official Frappe Framework 16 (bench with the
+    frappe app) with a bundled MariaDB 11.8 database and Redis 7.4, all
+    stored in the app data volume so sites, doctypes and uploaded files
+    survive chart upgrades and reinstalls. A daily site backup (database
+    and files) is written to the app data volume.
+  developer: Frappe Technologies
+  website: https://frappe.io
+  sourceCode: https://github.com/frappe/frappe
+  submitter: abidals
+  doc: https://docs.frappe.io/framework/user/en/introduction
+  license:
+  - text: MIT
+    url: https://github.com/frappe/frappe/blob/develop/LICENSE
+  locale:
+  - en-US
+  - ar
+  - de-DE
+  - es-ES
+  - fr-FR
+  - hi-IN
+  - it-IT
+  - pt-BR
+  - tr-TR
+  - zh-CN
+  fullDescription: |
+    **Overview**
+    Frappe Framework is the open-source, batteries-included Python and
+    JavaScript full-stack framework that powers ERPNext. It ships a
+    metadata-driven admin UI (Desk), a role-based permission system, REST
+    and RPC APIs, background jobs, file attachments, full-text search,
+    PDF and print formats, dashboards, webforms and a low-code builder for
+    custom DocTypes, pages and client scripts.
+
+    This chart deploys Frappe Framework 16 on your own Olares. MariaDB and
+    Redis run inside the app and their data lives in the app data volume,
+    so the database and uploaded files are preserved across chart upgrades
+    and normal reinstalls. Build your own apps on top with bench, or use
+    the Desk to model data, automate workflows and publish web forms.
+
+    **Administrator account**
+    You choose the Administrator email and password on the install screen.
+    The site is created with those credentials on first start, so there is
+    no shared default password.
+
+    **Invite-only access**
+    The entrance is public so users can reach the Frappe login page, but
+    public self-signup is disabled. Add people from the User list in Desk
+    and assign roles, or send them an invitation email. Only registered
+    or invited users can sign in.
+
+    **Feature List**
+    Low-code DocTypes: model data, forms, lists, permissions and naming
+    series without writing code.
+    Desk admin UI: workspace pages, list and form views, dashboards,
+    reports, assignments, comments and activity feeds.
+    REST and RPC APIs: every document is exposed over a versioned REST API
+    with token or key-based authentication.
+    Files: drag-and-drop attachments, private and public files, image
+    thumbnails, ZIP download and protected /files endpoints.
+    Background jobs: configurable queues, scheduled jobs and event-driven
+    hooks.
+    Web publishing: portals, web forms, website pages and themes.
+    Global search: full-text search across documents, files and reports.
+    Print formats, PDF generation (headless Chromium) and email
+    integration for notifications and invitations.
+    Roles, users and permissions: fine-grained, field-level and
+    record-level control.
+
+    **Data & backups**
+    The Frappe site (including attachments), the MariaDB data directory
+    and the Redis queue are stored in the app data volume. A daily backup
+    of the site database and files is kept for 14 days. Data is retained
+    on a normal uninstall; only an explicit delete-data uninstall removes
+    it.
+
+    **AI note**
+    Frappe Framework 16 core does not ship a configurable OpenAI-compatible
+    AI endpoint or LLM feature, so this chart does not wire the Olares
+    Router or the local AI API. Custom apps you build on top can call the
+    local AI API or the Olares Router from server scripts or custom code
+    if you extend the framework.
+  requiredMemory: 4Gi
+  limitedMemory: 16Gi
+  requiredDisk: 5Gi
+  limitedDisk: 50Gi
+  requiredCpu: 1.5
+  limitedCpu: 8
+  supportArch:
+  - amd64
+  - arm64
+  featuredImage: https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/screenshots/frappe-desk.png
+  promoteImage:
+  - https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/screenshots/frappe-login.png
+  - https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/screenshots/frappe-doctype.png
+  - https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/screenshots/frappe-files.png
+  - https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/screenshots/frappe-users.png
+
+options:
+  allowMultipleInstall: true
+  apiTimeout: 0
+  allowedOutboundPorts:
+  - 465
+  - 587
+  dependencies:
+  - name: olares
+    type: system
+    version: '>=1.12.6-0'
+
+entrances:
+- name: frappe
+  host: frappe
+  port: 8080
+  title: Frappe Framework
+  icon: https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/icon.png
+  openMethod: window
+  authLevel: public
+
+envs:
+- envName: ADMIN_EMAIL
+  required: true
+  type: email
+  editable: false
+  description: Frappe Administrator login email
+- envName: ADMIN_PASSWORD
+  required: true
+  type: password
+  editable: false
+  regex: '^.{12,}$'
+  description: Frappe Administrator password (minimum 12 characters)

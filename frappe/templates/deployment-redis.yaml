@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frappe-redis
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe-redis
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ (index .Values.workloads "frappe-redis").replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frappe-redis
+  template:
+    metadata:
+      labels:
+        app: frappe-redis
+        app.kubernetes.io/name: frappe
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: init-permissions
+        image: beclab/aboveos-busybox:1.37.0
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - /scripts/init-data-dirs.sh
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      containers:
+      - name: redis
+        image: "{{ .Values.redis.image }}"
+        imagePullPolicy: IfNotPresent
+        args:
+        - redis-server
+        - --appendonly
+        - "yes"
+        - --appendfsync
+        - everysec
+        - --dir
+        - /data/redis
+        - --save
+        - "900"
+        - "1"
+        ports:
+        - name: redis
+          containerPort: 6379
+          protocol: TCP
+        readinessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 30
+        livenessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          failureThreshold: 6
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      volumes:
+      - name: app-data
+        hostPath:
+          path: "{{ .Values.userspace.appData }}"
+          type: DirectoryOrCreate
+      - name: scripts
+        configMap:
+          name: {{ .Release.Name }}-scripts
+          defaultMode: 0755

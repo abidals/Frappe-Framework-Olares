@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-scripts
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  init-data-dirs.sh: |
+    #!/bin/sh
+    set -eu
+
+    mkdir -p /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets
+
+    # Generate the MariaDB root password once and keep it with the data. Every
+    # pod runs this script; the mkdir lock makes the first writer authoritative
+    # so MariaDB and the app always agree on the password across reinstalls.
+    if [ ! -s /data/secrets/db-root-password ]; then
+      if mkdir /data/secrets/.pwlock 2>/dev/null; then
+        if [ ! -s /data/secrets/db-root-password ]; then
+          tmp=$(mktemp /data/secrets/.pw.XXXXXX)
+          head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$tmp"
+          chmod 600 "$tmp"
+          mv "$tmp" /data/secrets/db-root-password
+        fi
+        rmdir /data/secrets/.pwlock 2>/dev/null || true
+      else
+        i=0
+        while [ ! -s /data/secrets/db-root-password ] && [ "$i" -lt 120 ]; do
+          sleep 1
+          i=$((i + 1))
+        done
+        if [ ! -s /data/secrets/db-root-password ]; then
+          echo "Timed out waiting for the database root password" >&2
+          exit 1
+        fi
+      fi
+    fi
+
+    for d in /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets; do
+      chown 1000:1000 "$d"
+    done
+    for d in /etc/nginx/conf.d /var/cache/nginx /var/lib/nginx /run; do
+      if [ -d "$d" ]; then
+        chown 1000:1000 "$d"
+      fi
+    done
+    chown 1000:1000 /data/secrets/db-root-password
+    chmod 600 /data/secrets/db-root-password
+
+  init-frappe.sh: |
+    #!/bin/bash
+    set -euo pipefail
+
+    cd /home/frappe/frappe-bench
+    mkdir -p sites logs
+    if [ ! -f sites/apps.txt ]; then
+      ls -1 apps > sites/apps.txt
+    fi
+    if [ ! -f sites/common_site_config.json ]; then
+      printf '{}\n' > sites/common_site_config.json
+    fi
+
+    echo "Waiting for MariaDB at ${DB_HOST}:${DB_PORT}"
+    /usr/bin/wait-for-it -t 600 "${DB_HOST}:${DB_PORT}"
+    echo "Waiting for Redis at ${REDIS_HOST}:${REDIS_PORT}"
+    /usr/bin/wait-for-it -t 600 "${REDIS_HOST}:${REDIS_PORT}"
+
+    for _ in $(seq 1 300); do
+      if [ -s /data/secrets/db-root-password ]; then
+        break
+      fi
+      sleep 1
+    done
+    if [ ! -s /data/secrets/db-root-password ]; then
+      echo "Database root password was not created" >&2
+      exit 1
+    fi
+    DB_ROOT_PASSWORD="$(cat /data/secrets/db-root-password)"
+
+    bench set-config -g db_host "$DB_HOST"
+    bench set-config -gp db_port "$DB_PORT"
+    bench set-config -g redis_cache "redis://${REDIS_HOST}:${REDIS_PORT}/0"
+    bench set-config -g redis_queue "redis://${REDIS_HOST}:${REDIS_PORT}/1"
+    bench set-config -g redis_socketio "redis://${REDIS_HOST}:${REDIS_PORT}/2"
+    bench set-config -gp socketio_port 9000
+    bench set-config -g webserver_host 127.0.0.1
+    bench set-config -gp webserver_port 8000
+    bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell
+
+    if [ ! -f "sites/${SITE_NAME}/site_config.json" ]; then
+      echo "Creating Frappe site ${SITE_NAME}"
+      bench new-site "$SITE_NAME" \
+        --mariadb-user-host-login-scope='%' \
+        --admin-password="$ADMIN_PASSWORD" \
+        --db-root-username=root \
+        --db-root-password="$DB_ROOT_PASSWORD" \
+        --db-host="$DB_HOST" \
+        --db-port="$DB_PORT" \
+        --set-default
+    else
+      echo "Frappe site ${SITE_NAME} already exists; keeping its data"
+    fi
+
+    bench --site "$SITE_NAME" set-config host_name "https://${SITE_HOST}"
+    bench --site "$SITE_NAME" set-config max_file_size 2147483648
+    bench --site "$SITE_NAME" set-config disable_signup 1
+    bench --site "$SITE_NAME" enable-scheduler
+    bench --site "$SITE_NAME" execute frappe.client.set_value \
+      --kwargs "{\"doctype\":\"User\",\"name\":\"Administrator\",\"fieldname\":\"email\",\"value\":\"${ADMIN_EMAIL}\"}" > /dev/null
+    bench --site "$SITE_NAME" execute frappe.client.set_value \
+      --kwargs "{\"doctype\":\"User\",\"name\":\"Administrator\",\"fieldname\":\"username\",\"value\":\"${ADMIN_EMAIL}\"}" > /dev/null
+    bench --site "$SITE_NAME" execute frappe.db.set_single_value \
+      --kwargs '{"doctype":"System Settings","fieldname":"allow_login_using_user_name","value":1}' > /dev/null
+    bench --site "$SITE_NAME" execute frappe.db.set_single_value \
+      --kwargs '{"doctype":"System Settings","fieldname":"enable_telemetry","value":0}' > /dev/null || true
+    bench --site "$SITE_NAME" execute frappe.db.set_single_value \
+      --kwargs '{"doctype":"Website Settings","fieldname":"disable_signup","value":1}' > /dev/null || true
+    bench --site "$SITE_NAME" clear-cache || true
+
+    echo "Frappe initialization complete"

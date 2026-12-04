@@ -1,0 +1,415 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.workloads.frappe.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frappe
+  template:
+    metadata:
+      labels:
+        app: frappe
+        app.kubernetes.io/name: frappe
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: init-permissions
+        image: beclab/aboveos-busybox:1.37.0
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - /scripts/init-data-dirs.sh
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        - name: scripts
+          mountPath: /scripts
+        - name: nginx-conf
+          mountPath: /etc/nginx/conf.d
+        - name: nginx-cache
+          mountPath: /var/cache/nginx
+        - name: nginx-lib
+          mountPath: /var/lib/nginx
+        - name: nginx-run
+          mountPath: /run
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      - name: init-frappe
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - bash
+        - /scripts/init-frappe.sh
+        env:
+        - name: SITE_NAME
+          value: "{{ .Values.site.name }}"
+        - name: SITE_HOST
+          value: "{{ .Values.domain.frappe }}"
+        - name: DB_HOST
+          value: "frappe-mariadb"
+        - name: DB_PORT
+          value: "3306"
+        - name: REDIS_HOST
+          value: "frappe-redis"
+        - name: REDIS_PORT
+          value: "6379"
+        - name: ADMIN_EMAIL
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-auth
+              key: ADMIN_EMAIL
+        - name: ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-auth
+              key: ADMIN_PASSWORD
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: scripts
+          mountPath: /scripts
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 3Gi
+      containers:
+      - name: backend
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - start.sh
+        env:
+        - name: GUNICORN_THREADS
+          value: "4"
+        - name: GUNICORN_WORKERS
+          value: "2"
+        - name: GUNICORN_TIMEOUT
+          value: "300"
+        - name: FORWARDED_ALLOW_IPS
+          value: "127.0.0.1"
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappe-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappe-redis:6379/1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        ports:
+        - name: http-backend
+          containerPort: 8000
+          protocol: TCP
+        readinessProbe:
+          tcpSocket:
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 30
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 300m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 3Gi
+      - name: frontend
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - nginx-entrypoint.sh
+        env:
+        - name: BACKEND
+          value: "127.0.0.1:8000"
+        - name: SOCKETIO
+          value: "127.0.0.1:9000"
+        - name: NGINX_LISTEN_PORT
+          value: "8080"
+        - name: FRAPPE_SITE_NAME_HEADER
+          value: "{{ .Values.site.name }}"
+        - name: TRUST_UPSTREAM_FORWARDED_PROTO
+          value: "on"
+        - name: PROXY_READ_TIMEOUT
+          value: "3600"
+        - name: CLIENT_MAX_BODY_SIZE
+          value: "2g"
+        - name: NGINX_WORKER_SHUTDOWN_TIMEOUT
+          value: "30s"
+        ports:
+        - name: http
+          containerPort: 8080
+          protocol: TCP
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          failureThreshold: 30
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        - name: nginx-conf
+          mountPath: /etc/nginx/conf.d
+        - name: nginx-cache
+          mountPath: /var/cache/nginx
+        - name: nginx-lib
+          mountPath: /var/lib/nginx
+        - name: nginx-run
+          mountPath: /run
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+      - name: websocket
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - node
+        - /home/frappe/frappe-bench/apps/frappe/socketio.js
+        env:
+        - name: SOCKETIO_PORT
+          value: "9000"
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappe-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappe-redis:6379/1"
+        - name: FRAPPE_REDIS_SOCKETIO
+          value: "redis://frappe-redis:6379/2"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        ports:
+        - name: socketio
+          containerPort: 9000
+          protocol: TCP
+        readinessProbe:
+          tcpSocket:
+            port: 9000
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          failureThreshold: 30
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      - name: queue-short
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - bench
+        - worker
+        - --queue
+        - short,default
+        env:
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappe-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappe-redis:6379/1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 1536Mi
+      - name: queue-long
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - bench
+        - worker
+        - --queue
+        - long,default,short
+        env:
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappe-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappe-redis:6379/1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 1536Mi
+      - name: scheduler
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - bench
+        - schedule
+        env:
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappe-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappe-redis:6379/1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+      volumes:
+      - name: app-data
+        hostPath:
+          path: "{{ .Values.userspace.appData }}"
+          type: DirectoryOrCreate
+      - name: sites
+        hostPath:
+          path: "{{ .Values.userspace.appData }}/sites"
+          type: DirectoryOrCreate
+      - name: logs
+        hostPath:
+          path: "{{ .Values.userspace.appData }}/logs"
+          type: DirectoryOrCreate
+      - name: scripts
+        configMap:
+          name: {{ .Release.Name }}-scripts
+          defaultMode: 0755
+      - name: nginx-conf
+        emptyDir: {}
+      - name: nginx-cache
+        emptyDir: {}
+      - name: nginx-lib
+        emptyDir: {}
+      - name: nginx-run
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}

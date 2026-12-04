@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frappe-mariadb
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe-mariadb
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ (index .Values.workloads "frappe-mariadb").replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frappe-mariadb
+  template:
+    metadata:
+      labels:
+        app: frappe-mariadb
+        app.kubernetes.io/name: frappe
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: init-permissions
+        image: beclab/aboveos-busybox:1.37.0
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - /scripts/init-data-dirs.sh
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      containers:
+      - name: mariadb
+        image: "{{ .Values.mariadb.image }}"
+        imagePullPolicy: IfNotPresent
+        args:
+        - --datadir=/data/mariadb
+        - --character-set-server=utf8mb4
+        - --collation-server=utf8mb4_unicode_ci
+        - --skip-character-set-client-handshake
+        - --innodb-snapshot-isolation=OFF
+        - --max-allowed-packet=256M
+        - --innodb-buffer-pool-size=512M
+        - --skip-log-bin
+        env:
+        - name: MARIADB_ROOT_PASSWORD_FILE
+          value: /data/secrets/db-root-password
+        - name: MARIADB_AUTO_UPGRADE
+          value: "1"
+        - name: MARIADB_INITDB_SKIP_TZINFO
+          value: "1"
+        ports:
+        - name: mysql
+          containerPort: 3306
+          protocol: TCP
+        readinessProbe:
+          tcpSocket:
+            port: 3306
+          initialDelaySeconds: 15
+          periodSeconds: 10
+          failureThreshold: 30
+        livenessProbe:
+          tcpSocket:
+            port: 3306
+          initialDelaySeconds: 60
+          periodSeconds: 20
+          failureThreshold: 6
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: app-data
+          mountPath: /data
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+      - name: app-data
+        hostPath:
+          path: "{{ .Values.userspace.appData }}"
+          type: DirectoryOrCreate
+      - name: scripts
+        configMap:
+          name: {{ .Release.Name }}-scripts
+          defaultMode: 0755

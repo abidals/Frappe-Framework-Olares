@@ -1,0 +1,26 @@
+image:
+  repository: ghcr.io/abidals/frappe
+  tag: "v16.63.1-r1"
+  pullPolicy: IfNotPresent
+
+mariadb:
+  image: "mariadb:11.8.10"
+
+redis:
+  image: "redis:7.4.12-alpine"
+
+site:
+  name: frappe.local
+
+workloads:
+  frappe:
+    replicaCount: 1
+  frappe-mariadb:
+    replicaCount: 1
+  frappe-redis:
+    replicaCount: 1
+
+backup:
+  enabled: true
+  schedule: "0 3 * * *"
+  retentionDays: 14

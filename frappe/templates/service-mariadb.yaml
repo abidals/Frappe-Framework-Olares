@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frappe-mariadb
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappe-mariadb
+    app.kubernetes.io/name: frappe
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector:
+    app: frappe-mariadb
+  ports:
+  - name: mysql
+    port: 3306
+    targetPort: 3306
+    protocol: TCP
