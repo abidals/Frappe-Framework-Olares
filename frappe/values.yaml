@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/abidals/frappe
-  tag: "v16.63.1-r1"
+  tag: "v16.63.1-r3"
   pullPolicy: IfNotPresent
 
 mariadb:

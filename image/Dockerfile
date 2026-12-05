@@ -41,8 +41,11 @@ RUN bench init \
   /home/frappe/frappe-bench \
   && find apps -mindepth 1 -path "*/.git" | xargs rm -fr
 
-# Graft the natively built assets over the skip-assets bench.
+# Graft the natively built assets over the skip-assets bench: the shared
+# bundles under sites/assets, and the built dist inside the app's public
+# directory (bench build writes there; --skip-assets leaves it empty).
 COPY --from=assets --chown=frappe:0 /home/frappe/frappe-bench/sites/assets /home/frappe/frappe-bench/sites/assets
+COPY --from=assets --chown=frappe:0 /home/frappe/frappe-bench/apps/frappe/frappe/public/dist /home/frappe/frappe-bench/apps/frappe/frappe/public/dist
 
 # The stock template hardcodes the Origin header to the internal site name,
 # which the realtime service rejects when the app is served from a public
@@ -61,6 +64,9 @@ USER frappe
 RUN chmod g=u /home/frappe/frappe-bench \
   && cp -r /home/frappe/frappe-bench/sites/assets /home/frappe/frappe-bench/assets \
   && rm -rf /home/frappe/frappe-bench/sites/assets
+
+# Default cwd for every bench CLI invocation (workers, scheduler).
+WORKDIR /home/frappe/frappe-bench
 
 VOLUME [ \
   "/home/frappe/frappe-bench/sites", \

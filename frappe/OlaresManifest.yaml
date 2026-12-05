@@ -13,7 +13,7 @@ metadata:
   title: Frappe Framework
   description: Open-source low-code web framework behind ERPNext. Build sites, forms, workflows, REST APIs and admin dashboards on your own Olares.
   icon: https://raw.githubusercontent.com/abidals/Frappe-Framework-Olares/main/icon.png
-  version: '1.0.0'
+  version: '1.0.2'
   categories:
   - workspace
   tags:
@@ -35,11 +35,9 @@ spec:
   versionName: '16.63.1'
   runAsUser: true
   upgradeDescription: |
-    First release. Runs the official Frappe Framework 16 (bench with the
-    frappe app) with a bundled MariaDB 11.8 database and Redis 7.4, all
-    stored in the app data volume so sites, doctypes and uploaded files
-    survive chart upgrades and reinstalls. A daily site backup (database
-    and files) is written to the app data volume.
+    Image r3: fix the Desk loading blank — the built JavaScript/CSS bundles
+    under apps/frappe/frappe/public/dist were missing from the image, so
+    every bundle request returned 404. No data changes.
   developer: Frappe Technologies
   website: https://frappe.io
   sourceCode: https://github.com/frappe/frappe

@@ -4,4 +4,4 @@ description: Frappe Framework 16 — the open-source, low-code Python/JavaScript
   web framework behind ERPNext (self-hosted Olares chart).
 name: frappe
 type: application
-version: 1.0.0
+version: 1.0.2
