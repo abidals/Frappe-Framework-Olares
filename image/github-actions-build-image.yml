@@ -15,7 +15,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/abidals/frappe
-  IMAGE_TAG: v16.63.1-r1
+  IMAGE_TAG: v16.63.1-r3
   FRAPPE_VERSION: v16.63.1
 
 jobs:
